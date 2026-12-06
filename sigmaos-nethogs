@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# sigmaos-nethogs — per-process network bandwidth monitor for SigmaOS.
+# Live view of which processes are using bandwidth.
+# Inspired by nethogs(1), iftop, and GNOME Usage-style monitors.
+#
+# Commands:
+#   sigmaos-nethogs iface          Live per-process bandwidth on IFACE
+#   sigmaos-nethogs trace iface [SEC]  Snapshot after SEC seconds (default 5)
+#   -h, --help                     Show this help
+#
+# Requires sudo (packet capture). Exit code: 0 ok, 1 usage, 2 nethogs missing.
+
+set -u
+PROG="sigmaos-nethogs"
+NETHOGS="${SIGMAOS_NETHOGS:-nethogs}"
+SUDO="${SIGMAOS_SUDO:-sudo}"
+
+usage() {
+    cat <<EOF
+Usage: $PROG <command> [args]
+
+  iface [IFACE]      Live per-process bandwidth (default: all ifaces)
+  trace IFACE [SEC]  Capture snapshot for SEC seconds (default 5)
+  -h, --help         Show this help
+EOF
+}
+
+have() {
+    command -v "$NETHOGS" >/dev/null 2>&1 || {
+        echo "$PROG: nethogs not installed (sudo pacman -S nethogs)" >&2; return 2; }
+}
+
+cmd_live() {
+    have || return 2
+    local iface="${1:-}"
+    $SUDO "$NETHOGS" ${iface:+-i "$iface"}
+}
+
+cmd_trace() {
+    have || return 2
+    local iface="${1:-}" sec="${2:-5}"
+    [[ -n "$iface" ]] || { echo "Usage: $PROG trace IFACE [SEC]" >&2; return 1; }
+    timeout "$sec" $SUDO "$NETHOGS" -t -i "$iface" 2>/dev/null | tail -20
+}
+
+case "${1:-iface}" in
+    iface) shift; cmd_live "$@" ;;
+    trace) shift; cmd_trace "$@" ;;
+    -h|--help|help) usage; exit 0 ;;
+    "")    cmd_live ;;
+    *) echo "$PROG: unknown command: $1" >&2; usage >&2; exit 1 ;;
+esac

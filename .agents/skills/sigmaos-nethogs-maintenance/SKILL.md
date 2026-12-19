@@ -1,6 +1,6 @@
 ---
 name: sigmaos-nethogs-maintenance
-description: Maintain SigmaOS-nethogs (sigmaos): Per-process network bandwidth monitor.
+description: "Maintain SigmaOS-nethogs (sigmaos): Per-process network bandwidth monitor."
 ---
 
 # SigmaOS-nethogs Maintenance & Parity Skill

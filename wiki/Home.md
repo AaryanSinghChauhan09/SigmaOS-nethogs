@@ -4,7 +4,7 @@ Per-process network bandwidth monitor.
 
 ## Overview
 
-`SigmaOS-nethogs` is a SigmaOS component repository. It follows the fleet-wide
+`SigmaOS-nethogs` — Per-process network bandwidth monitor. It follows the fleet-wide
 engineering principles: single responsibility, fail-fast errors, secure
 defaults, tested code, and SigmaOS identity only.
 

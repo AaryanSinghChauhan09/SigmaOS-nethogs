@@ -3,7 +3,7 @@
 # ---
 
 [component]
-name = "sigmaos-nethogs"
+name = "SigmaOS-nethogs"
 kind = "system_tool"
 version = "0.1.0"
 format = "bash"

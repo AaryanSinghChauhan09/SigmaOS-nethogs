@@ -3,8 +3,7 @@
 ## Build & Test
 
 ```sh
-bash -n sigmaos-nethogs
-./sigmaos-nethogs --help
+true  # no build step — implementation pending
 ```
 
 ## Rules

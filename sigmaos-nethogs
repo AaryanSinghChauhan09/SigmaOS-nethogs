@@ -1,26 +1,36 @@
 #!/usr/bin/env bash
 # sigmaos-nethogs — per-process network bandwidth monitor for SigmaOS.
-# Live view of which processes are using bandwidth.
+# Live view via nethogs(1), plus daemon-free per-interface bandwidth
+# measurement from /proc/net/dev counters (bw/ifaces work without
+# nethogs or sudo).
 # Inspired by nethogs(1), iftop, and GNOME Usage-style monitors.
 #
 # Commands:
-#   sigmaos-nethogs iface          Live per-process bandwidth on IFACE
-#   sigmaos-nethogs trace iface [SEC]  Snapshot after SEC seconds (default 5)
-#   -h, --help                     Show this help
+#   sigmaos-nethogs iface [IFACE]      Live per-process bandwidth
+#   sigmaos-nethogs trace iface [SEC]  nethogs snapshot after SEC seconds
+#   sigmaos-nethogs ifaces             List interfaces + current rates
+#   sigmaos-nethogs bw IFACE [SEC]     RX/TX bandwidth for IFACE (default 2s)
+#   sigmaos-nethogs top [SEC]          Top interfaces by bandwidth (default 2s)
+#   -h, --help                         Show this help
 #
-# Requires sudo (packet capture). Exit code: 0 ok, 1 usage, 2 nethogs missing.
+# iface/trace need sudo + nethogs. ifaces/bw/top are pure /proc.
+# Exit code: 0 ok, 1 usage, 2 nethogs missing.
 
 set -u
 PROG="sigmaos-nethogs"
 NETHOGS="${SIGMAOS_NETHOGS:-nethogs}"
 SUDO="${SIGMAOS_SUDO:-sudo}"
+PROC_NET_DEV="${SIGMAOS_PROC_NET_DEV:-/proc/net/dev}"
 
 usage() {
     cat <<EOF
 Usage: $PROG <command> [args]
 
-  iface [IFACE]      Live per-process bandwidth (default: all ifaces)
-  trace IFACE [SEC]  Capture snapshot for SEC seconds (default 5)
+  iface [IFACE]      Live per-process bandwidth (nethogs, needs sudo)
+  trace IFACE [SEC]  nethogs snapshot for SEC seconds (default 5)
+  ifaces             List interfaces with RX/TX rates (no sudo needed)
+  bw IFACE [SEC]     RX/TX bandwidth for IFACE over SEC seconds (default 2)
+  top [SEC]          Top interfaces by total bandwidth (default 2s)
   -h, --help         Show this help
 EOF
 }
@@ -28,6 +38,30 @@ EOF
 have() {
     command -v "$NETHOGS" >/dev/null 2>&1 || {
         echo "$PROG: nethogs not installed (sudo pacman -S nethogs)" >&2; return 2; }
+}
+
+# read counters: "name rx_bytes rx_packets ... tx_bytes tx_packets ..."
+read_counters() { # iface -> "rx_bytes tx_bytes" or empty
+    awk -v n="$1:" '$1==n {print $2, $10}' "$PROC_NET_DEV" 2>/dev/null
+}
+
+rates() { # iface interval -> "rx_Bps tx_Bps" via two samples
+    local i="$1" dt="${2:-2}" arx atx brx btx
+    read -r arx atx <<< "$(read_counters "$i")"
+    [[ -n "${arx:-}" && -n "${atx:-}" ]] || return 1
+    sleep "$dt"
+    read -r brx btx <<< "$(read_counters "$i")"
+    [[ -n "${brx:-}" && -n "${btx:-}" ]] || return 1
+    awk -v arx="$arx" -v atx="$atx" -v brx="$brx" -v btx="$btx" -v dt="$dt" \
+        'BEGIN{printf "%d %d", (brx-arx)/dt, (btx-atx)/dt}'
+}
+
+fmt_rate() { # bytes/sec -> human
+    awk -v b="$1" 'BEGIN{
+        if (b>=1073741824) printf "%.2f GiB/s", b/1073741824;
+        else if (b>=1048576) printf "%.2f MiB/s", b/1048576;
+        else if (b>=1024) printf "%.2f KiB/s", b/1024;
+        else printf "%d B/s", b}'
 }
 
 cmd_live() {
@@ -43,9 +77,74 @@ cmd_trace() {
     timeout "$sec" $SUDO "$NETHOGS" -t -i "$iface" 2>/dev/null | tail -20
 }
 
+cmd_ifaces() {
+    local sec="${1:-2}"
+    printf '%-14s %12s %12s\n' IFACE RX_RATE TX_RATE
+    # snapshot all ifaces
+    declare -A r1 t1
+    while read -r line; do
+        local name; name=$(echo "$line" | awk '{print $1}' | tr -d ':')
+        [[ -z "$name" || "$name" == "lo" || "$name" == Inter* ]] && continue
+        r1[$name]=$(echo "$line" | awk '{print $2}')
+        t1[$name]=$(echo "$line" | awk '{print $10}')
+    done < "$PROC_NET_DEV"
+    sleep "$sec"
+    while read -r line; do
+        local name; name=$(echo "$line" | awk '{print $1}' | tr -d ':')
+        [[ -z "${r1[$name]+x}" ]] && continue
+        local rx tx
+        rx=$(awk -v a="${r1[$name]}" -v b=$(echo "$line" | awk '{print $2}') -v dt="$sec" 'BEGIN{printf "%d",(b-a)/dt}')
+        tx=$(awk -v a="${t1[$name]}" -v b=$(echo "$line" | awk '{print $10}') -v dt="$sec" 'BEGIN{printf "%d",(b-a)/dt}')
+        [[ "$rx" == "0" && "$tx" == "0" ]] && continue
+        printf '%-14s %12s %12s\n' "$name" "$(fmt_rate "$rx")" "$(fmt_rate "$tx")"
+    done < "$PROC_NET_DEV"
+}
+
+cmd_bw() {
+    local i="${1:-}" sec="${2:-2}"
+    [[ -n "$i" ]] || { echo "Usage: $PROG bw IFACE [SEC]" >&2; return 1; }
+    grep -q "^ *$i:" "$PROC_NET_DEV" || { echo "$PROG: no such interface: $i" >&2; return 1; }
+    local r; r=$(rates "$i" "$sec") || { echo "$PROG: no counters for $i" >&2; return 1; }
+    local rx tx; read -r rx tx <<< "$r"
+    echo "interface: $i  (over ${sec}s)"
+    echo "rx: $(fmt_rate "$rx")   tx: $(fmt_rate "$tx")"
+}
+
+cmd_top() {
+    local sec="${1:-2}"
+    # numeric per-iface totals, sorted desc — single sleep for all ifaces
+    declare -A r1 t1
+    local name line rx1 tx1 total
+    while read -r line; do
+        name=$(echo "$line" | awk '{print $1}' | tr -d ':')
+        [[ -z "$name" || "$name" == "lo" || "$name" == Inter* ]] && continue
+        r1[$name]=$(echo "$line" | awk '{print $2}')
+        t1[$name]=$(echo "$line" | awk '{print $10}')
+    done < "$PROC_NET_DEV"
+    sleep "$sec"
+    printf '%-14s %14s %14s\n' IFACE RX_RATE TX_RATE
+    local tmpf; tmpf=$(mktemp)
+    while read -r line; do
+        name=$(echo "$line" | awk '{print $1}' | tr -d ':')
+        [[ -z "${r1[$name]+x}" ]] && continue
+        rx1=$(awk -v a="${r1[$name]}" -v b=$(echo "$line" | awk '{print $2}') -v dt="$sec" 'BEGIN{printf "%d",(b-a)/dt}')
+        tx1=$(awk -v a="${t1[$name]}" -v b=$(echo "$line" | awk '{print $10}') -v dt="$sec" 'BEGIN{printf "%d",(b-a)/dt}')
+        total=$((rx1 + tx1))
+        [[ "$total" == "0" ]] && continue
+        echo "$total $name $rx1 $tx1" >> "$tmpf"
+    done < "$PROC_NET_DEV"
+    sort -rn "$tmpf" | head -10 | while read -r total name rx1 tx1; do
+        printf '%-14s %14s %14s\n' "$name" "$(fmt_rate "$rx1")" "$(fmt_rate "$tx1")"
+    done
+    rm -f "$tmpf"
+}
+
 case "${1:-iface}" in
-    iface) shift; cmd_live "$@" ;;
-    trace) shift; cmd_trace "$@" ;;
+    iface)  shift; cmd_live "$@" ;;
+    trace)  shift; cmd_trace "$@" ;;
+    ifaces) shift; cmd_ifaces "$@" ;;
+    bw)     shift; cmd_bw "$@" ;;
+    top)    shift; cmd_top "$@" ;;
     -h|--help|help) usage; exit 0 ;;
     "")    cmd_live ;;
     *) echo "$PROG: unknown command: $1" >&2; usage >&2; exit 1 ;;

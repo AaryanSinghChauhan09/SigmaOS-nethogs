@@ -10,7 +10,7 @@ format = "bash"
 id = "sigmaos-nethogs"
 language = "shell"
 license = "GPL-3.0-or-later"
-description = "Per-process network bandwidth monitor."
+description = "nethogs wrapper + /proc/net/dev bandwidth rates (ifaces/bw/top)"
 
 [component.metadata]
 category = "sigmaos"
@@ -23,5 +23,5 @@ depends_on = []
 
 [maturity]
 status = "Stable"
-test_evidence = "bash -n clean; live-verified where backend present"
+test_evidence = "bash -n clean; live-verified bw/ifaces/top on real /proc/net/dev"
 next_milestone = ""

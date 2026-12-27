@@ -1,4 +1,4 @@
-# SigmaOS-nethogs
+nethogs wrapper for live per-process bandwidth, plus daemon-free per-interface rates from /proc/net/dev: ifaces, bw IFACE SEC, top SEC (numeric sort, human rates).
 
 - **Description:** Per-process network bandwidth monitor.
 - **Kind:** system_tool
@@ -19,7 +19,7 @@ Requires sudo (packet capture). Exit code: 0 ok, 1 usage, 2 nethogs missing.
 
 ## Test evidence
 
-bash -n clean; live-verified where backend present
+bash -n clean; live-verified bw/ifaces/top on real /proc/net/dev
 
 ## Quick start
 

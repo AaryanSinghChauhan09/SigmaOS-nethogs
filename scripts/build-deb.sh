@@ -71,7 +71,7 @@ Maintainer: SigmaOS Contributors <sigmaos@users.noreply.github.com>
 Section: utils
 Priority: optional
 Description: nethogs wrapper + /proc/net/dev bandwidth rates (ifaces/bw/top)
- nethogs wrapper + /proc/net/dev bandwidth rates (ifaces/bw/top)
+ SigmaOS component: nethogs wrapper + /proc/net/dev bandwidth rates (ifaces/bw/top)
 CTL
 
 PKG_DESC="$(sed -n 's/^Description: //p' "${STAGE}/DEBIAN/control" | head -1)"

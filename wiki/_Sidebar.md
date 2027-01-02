@@ -1,6 +1,7 @@
 ## SigmaOS-nethogs
 
 - [Home](Home.md)
+- [Development-Plan](Development-Plan.md) — SigmaOS-nethogs — Development Plan
 - [nethogs_Wiki](nethogs_Wiki.md) — SigmaOS-nethogs Component Wiki
 
 ## Fleet
